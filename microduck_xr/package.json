@@ -1,0 +1,29 @@
+{
+  "name": "microduck-xr",
+  "version": "1.0.0",
+  "description": "Microduck in passthrough AR on Meta Quest (WebXR + MuJoCo WASM + ONNX policies)",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "build-model": "../.venv/bin/python tools/build_model.py && node tools/build_render_meshes.mjs",
+    "reference": "../.venv/bin/python tools/reference_rollout.py",
+    "check": "node tools/check_js_sim.mjs && node tools/check_behaviors.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@iwer/devui": "^2.9.2",
+    "@iwer/sem": "^2.9.2",
+    "@mujoco/mujoco": "^4.2.0",
+    "iwer": "^2.9.2",
+    "onnxruntime-web": "^1.31.1",
+    "three": "^0.184.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "meshoptimizer": "^1.3.0",
+    "onnxruntime-node": "^1.31.1",
+    "vite": "^8.4.4"
+  },
+  "private": true
+}
