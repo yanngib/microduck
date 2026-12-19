@@ -3,7 +3,8 @@
 Personal playground around Pollen Robotics' [Microduck](https://github.com/pollen-robotics/microduck),
 a ~25 cm bipedal robot. It has two ways to run the trained policies:
 
-- `run.sh` drives the robot in MuJoCo's desktop viewer, with keyboard control.
+- `run.sh` drives the robot in MuJoCo's desktop viewer, from a control panel with one slider
+  per motor.
 - [`microduck_xr/`](microduck_xr/) puts the robot in passthrough AR on a Meta Quest (WebXR).
   On a desktop browser it runs Meta's IWER emulator instead.
 
@@ -11,7 +12,8 @@ a ~25 cm bipedal robot. It has two ways to run the trained policies:
 
 | Path | What | In git |
 |---|---|---|
-| `run.sh` | Runs `microduck_rl/scripts/infer_policy.py` with every policy loaded | yes |
+| `run.sh` | Starts the desktop sim with its control panel (`--keys`: the original `infer_policy.py`) | yes |
+| `sim_panel/` | Desktop sim (reuses `infer_policy.py`'s policy code) and its Tk control panel | yes |
 | `microduck_xr/` | Quest AR app (MuJoCo WASM, BAM actuators in JS, onnxruntime-web, three.js). See its [README](microduck_xr/README.md) | yes |
 | `microduck_rl/` | Clone of [pollen-robotics/microduck_rl](https://github.com/pollen-robotics/microduck_rl): robot model, training and the inference script | no |
 | `policies/` | The ONNX policies | no |
@@ -58,7 +60,38 @@ protobuf/zmq pins, which are only needed for hardware messaging (the same thing 
 ./run.sh
 ```
 
-Commands are typed in the terminal, not in the viewer window:
+This opens the MuJoCo viewer and a **Microduck control** window next to it.
+
+**Duck side:**
+
+- **Mode.** Policy (the trained policies drive the duck) or Motors (the sliders drive the servos).
+- **Actions.** Sit / Stand up, Ground pick, Roulade, Kick left / right (a ball appears in front
+  of the foot), Push, Reset.
+- **Walk.** Forward, sideways and turn sliders, plus Stop.
+- **Head.** Neck pitch, head pitch, yaw and roll. These are commands to the policy, which moves
+  the head itself.
+- **Body pose.** x, y, height, roll, pitch, yaw. The standing policy follows them.
+
+**Motors side:** one slider per servo (14), each spanning that joint's full range from the
+model's joint limits, with the live angle on the right.
+
+- In Policy mode the sliders follow the joints as the duck moves.
+- Dragging a slider switches to Motors mode: the policy pauses and the servo goes where you put
+  it. With **Hang in air** on (the default), the trunk is held 26 cm up so the legs swing freely.
+- **↔** sweeps one joint default → max → min → default. **Sweep all joints** does each of the 14
+  in turn (about 42 s).
+- **Default pose** puts every servo back to the standing pose. Switching back to Policy mode
+  puts the duck on its feet.
+
+Quit by closing the viewer, closing the panel or pressing Ctrl+C.
+
+`sim_panel/sim.py` fixes one difference from `infer_policy.py`. `bam/mujoco.py` matches each
+servo's friction constraint by joint index rather than DOF index, so it reads the wrong joint's
+friction. Training matches by DOF, and so does `sim.py`. Without the fix the duck often stays
+seated after Stand up (4 in 10 tries stood up in a test, against 9 in 10 with it). Pass
+`--bam-joint-friction` to keep the original behaviour.
+
+`./run.sh --keys` runs the original script, with commands typed in the terminal:
 
 | Key | Action |
 |---|---|
