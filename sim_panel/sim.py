@@ -11,6 +11,8 @@ Tk panel instead of terminal keys:
     In "Policy" mode the sliders follow the joints live. Dragging one (or
     picking "Motors" mode) pauses the policy and drives the servos straight
     from the sliders; "Hang in air" holds the trunk up so the legs move freely.
+  * Choreography: save the motor pose as a keyframe (one per beat) and play
+    the keyframes back open-loop, hanging or on the floor. See choreo.py.
 
 The panel is a separate process (ui.py): on macOS the MuJoCo viewer owns the
 main thread under mjpython, and Tk must own its own. They talk JSON lines
@@ -39,6 +41,7 @@ RL_DIR = os.path.join(ROOT, "microduck_rl")
 sys.path.insert(0, os.path.join(RL_DIR, "scripts"))
 
 import infer_policy as ip  # noqa: E402  (needs the sys.path entry above)
+from choreo import BPM_RANGE, Choreo  # noqa: E402
 
 POLICY_FILES = {
     "walking": "alpha_walking.onnx",
@@ -57,6 +60,7 @@ STAND_Z = 0.125
 HANG_Z = 0.26
 PUSH_SPEED = 1.0
 SWEEP_SECONDS = 3.0
+LEAD_IN_SECONDS = 1.0  # ease into the first keyframe when playback starts
 STATE_HZ = 20
 
 
@@ -116,7 +120,7 @@ class Panel:
 
 
 class Sim:
-    def __init__(self, policies_dir, keep_bam_friction_bug=False):
+    def __init__(self, policies_dir, choreo_path, keep_bam_friction_bug=False):
         paths = {}
         for name, fname in POLICY_FILES.items():
             p = os.path.join(policies_dir, fname)
@@ -164,6 +168,12 @@ class Sim:
         self.hang = True
         self.motor_targets = self.policy.default_pose.copy()
         self.sweep = None             # (joint index, start time) while sweeping
+        self.play = None              # {"from", "t0", "beat"} during playback
+        try:
+            self.choreo = Choreo(choreo_path, self.joint_names, self.ranges)
+        except (ValueError, KeyError, TypeError) as e:
+            sys.exit(f"Can't read choreography {choreo_path}: {e!r}")
+        self.choreo_changed = True    # tell the panel about the keyframes
         self.hang_pose = None
         self.reset(0.0, 0.0, 0.0)
 
@@ -195,7 +205,7 @@ class Sim:
         if mode == self.mode:
             return
         self.mode = mode
-        self.sweep = None
+        self.sweep = self.play = None
         if mode == "motors":
             self.motor_targets = self.data.qpos[self.jq].copy()
             self._grab_hang_pose()
@@ -239,29 +249,97 @@ class Sim:
         elif t == "reset":
             if self.mode == "motors":
                 self.motor_targets = p.default_pose.copy()
-                self.sweep = None
+                self.sweep = self.play = None
             else:
                 self.reset()
         elif t == "mode":
             self.set_mode(c["mode"])
         elif t == "motor":
             self.set_mode("motors")
-            self.sweep = None
+            self.sweep = self.play = None
             i = int(c["i"])
             lo, hi = self.ranges[i]
             self.motor_targets[i] = float(np.clip(c["q"], lo, hi))
         elif t == "default_pose":
             self.set_mode("motors")
-            self.sweep = None
+            self.sweep = self.play = None
             self.motor_targets = p.default_pose.copy()
         elif t == "hang":
             self.hang = bool(c["on"])
             if self.hang:
                 self._grab_hang_pose()
+            if self.play:
+                self.start_play()  # restart, from standing if now on the floor
         elif t == "sweep":
             self.set_mode("motors")
+            self.play = None
             self.motor_targets = p.default_pose.copy()
             self.sweep = (int(c.get("i", 0)), self.data.time, bool(c.get("all", True)))
+        elif t == "play":
+            self.start_play()
+        elif t == "stop_play":
+            self.play = None
+        elif t == "bpm":
+            self.choreo.set_bpm(c["v"])
+        elif t in ("kf_save", "kf_replace", "kf_delete", "kf_show"):
+            self._edit_keyframes(t, c.get("i"))
+
+    # ----------------------------------------------------------- choreography
+    def _edit_keyframes(self, t, i):
+        frames = self.choreo.keyframes
+        if t != "kf_save" and not (isinstance(i, int) and 0 <= i < len(frames)):
+            return
+        if t == "kf_show":
+            self.set_mode("motors")
+            self.sweep = self.play = None
+            self.motor_targets = frames[i].copy()
+            return
+        if t == "kf_delete":
+            self.play = None
+            del frames[i]
+        else:
+            if self.play or self.sweep:
+                return
+            # In motors mode save what was asked for, not the sagging servos.
+            q = self.motor_targets if self.mode == "motors" else self.data.qpos[self.jq]
+            q = np.clip(q, self.choreo.lo, self.choreo.hi)
+            if t == "kf_save":
+                frames.append(q)
+            else:
+                frames[i] = q
+        self.save_choreo()
+        self.choreo_changed = True
+
+    def save_choreo(self):
+        try:
+            self.choreo.save()
+        except OSError as e:
+            self.choreo.unsaved = True
+            print(f"Could not save the choreography: {e}")
+
+    def start_play(self):
+        if len(self.choreo.keyframes) < 2:
+            return
+        self.set_mode("motors")
+        self.sweep = None
+        if not self.hang:
+            self.reset()  # back on its feet, then ease into the first keyframe
+            self.motor_targets = self.policy.default_pose.copy()
+        self.play = {"from": self.motor_targets.copy(), "t0": self.data.time, "beat": 0.0}
+
+    def _advance_play(self):
+        pl = self.play
+        s = (self.data.time - pl["t0"]) / LEAD_IN_SECONDS
+        if s < 1.0:
+            self.motor_targets = smoothstep(pl["from"], self.choreo.keyframes[0], s)
+            return
+        self.motor_targets = self.choreo.sample(pl["beat"])
+        # Accumulated, so changing the BPM mid-dance doesn't jump.
+        pl["beat"] = (pl["beat"] + CONTROL_DT * self.choreo.bpm / 60) % len(self.choreo.keyframes)
+
+    def choreo_msg(self):
+        return {"type": "choreo", "file": os.path.basename(self.choreo.path),
+                "keyframes": [[float(v) for v in k] for k in self.choreo.keyframes]}
 
     def _advance_sweep(self):
         i, t0, all_joints = self.sweep
@@ -291,6 +369,8 @@ class Sim:
         else:
             if self.sweep:
                 self._advance_sweep()
+            elif self.play:
+                self._advance_play()
             p.set_position_targets(self.motor_targets)
 
         for _ in range(DECIMATION):
@@ -313,6 +393,7 @@ class Sim:
             "target": [float(v) for v in self.motor_targets],
             "sweep": self.sweep[0] if self.sweep else None,
             "hang": self.hang,
+            "beat": int(self.play["beat"]) if self.play else None,
         }
 
     def info(self):
@@ -322,6 +403,8 @@ class Sim:
             "joints": self.joint_names,
             "ranges": self.ranges,
             "default": [float(v) for v in p.default_pose],
+            "bpm": self.choreo.bpm,
+            "bpm_range": BPM_RANGE,
             "vel_max": [p.vel_max_x, p.vel_max_y, p.vel_max_ang],
             "head_max": [1.1, 1.1, 1.4, 0.31],
             "body_max": [ip.BODY_CMD_MAX_XY, ip.BODY_CMD_MAX_XY, ip.BODY_CMD_MAX_Z,
@@ -333,14 +416,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--policies", default=os.path.join(ROOT, "policies"),
                     help="folder holding the 7 ONNX policies (default: ../policies)")
+    ap.add_argument("--choreo", default=os.path.join(ROOT, "choreographies", "salsa.json"),
+                    help="choreography file to edit and play, created on the first saved "
+                         "keyframe (default: ../choreographies/salsa.json)")
     ap.add_argument("--bam-joint-friction", action="store_true",
                     help="keep bam.mujoco's joint-index friction matching (what infer_policy.py "
                          "does) instead of the DOF matching used in training")
     args = ap.parse_args()
     policies_dir = os.path.abspath(args.policies)
+    choreo_path = os.path.abspath(args.choreo)
 
     os.chdir(RL_DIR)  # infer_policy's scene paths are relative to microduck_rl
-    sim = Sim(policies_dir, keep_bam_friction_bug=args.bam_joint_friction)
+    sim = Sim(policies_dir, choreo_path, keep_bam_friction_bug=args.bam_joint_friction)
     # Velocity limits as in infer_policy.main() for the walking robot.
     sim.policy.vel_max_x, sim.policy.vel_max_y, sim.policy.vel_max_ang = 0.3, 0.2, 1.5
 
@@ -364,6 +451,9 @@ def main():
                 with viewer.lock():
                     sim.step()
                 viewer.sync()
+                if sim.choreo_changed:
+                    sim.choreo_changed = False
+                    panel.send(sim.choreo_msg())
                 steps += 1
                 if steps % state_every == 0:
                     panel.send(sim.state())
@@ -371,6 +461,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if sim.choreo.unsaved and sim.choreo.keyframes:  # BPM moved since the last save
+            sim.save_choreo()
         panel.close()
 
 

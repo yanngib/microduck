@@ -83,6 +83,16 @@ model's joint limits, with the live angle on the right.
 - **Default pose** puts every servo back to the standing pose. Switching back to Policy mode
   puts the duck on its feet.
 
+**Choreography** (below the motors): build a dance as one keyframe per beat.
+
+- **Save keyframe** appends the current motor pose. Click a keyframe to load it back into the
+  sliders, then **Replace** or **Delete** it.
+- **Play** loops the keyframes with a smooth curve through them, at the **tempo** slider's BPM.
+  The servos just follow the curve: no policy balances the duck. With Hang in air off, playback
+  starts from standing on the floor, and the duck may well fall.
+- Every edit is saved to `choreographies/salsa.json`. Use `./run.sh --choreo FILE` for another
+  dance. `sim_panel/choreo.py` reads the file and samples the curve.
+
 Quit by closing the viewer, closing the panel or pressing Ctrl+C.
 
 `sim_panel/sim.py` fixes one difference from `infer_policy.py`. `bam/mujoco.py` matches each
