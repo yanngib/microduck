@@ -9,7 +9,8 @@ export const DECIMATION = 4; // 4 x 5 ms physics steps
 
 const SWITCH_THRESHOLD = 0.05;
 const GROUND_PICK_PERIOD = 4.0;
-const BEHAVIOR_DURATION = { kick_left: 3.0, kick_right: 3.0, roulade: 2.0 };
+const BEHAVIOR_DURATION = { kick_left: 3.0, kick_right: 3.0, roulade: 2.0, flamingo: Infinity };
+const FLAMINGO_LOWER_S = 2.0; // foot back down (~1.5 s) before standing takes over
 const VEL_LIMITS = { xMax: 0.3, xMin: -0.3, yMax: 0.2, yMin: -0.2, ang: 1.5 };
 export const HEAD_MAX = 1.4;
 export const BODY_MAX = { xy: 0.02, z: 0.03, angle: (30 * Math.PI) / 180 };
@@ -137,7 +138,7 @@ function quatRotateInverse(q, v) {
 /**
  * The duck: physics + controller + policy state machine.
  * `sessions` maps policy names (walking, standing, sitstand, ground_pick,
- * kick_left, kick_right, roulade) to opaque session objects; `run(session,
+ * kick_left, kick_right, roulade, flamingo) to opaque session objects; `run(session,
  * Float32Array obs) -> Promise<Float32Array action>` evaluates one.
  */
 export class Duck {
@@ -204,6 +205,8 @@ export class Duck {
     this.groundPickPhase = 0;
     this.behaviorMode = null;
     this.behaviorTimeLeft = 0;
+    this.flamingoUp = false;
+    this.flamingoSide = -1; // +1 left leg lifted, -1 right; alternates, left first
     this.time = 0;
     this.current = this.has('walking') ? 'walking' : this.has('standing') ? 'standing' : 'sitstand';
     this._updateSession();
@@ -218,6 +221,9 @@ export class Duck {
       else if (this.current === 'sitstand') cmd[0] = this.sitMode ? 1 : 0;
       cmd.set(this.headOffset, 3);
       cmd.set(this.bodyCmd, 7);
+    } else if (this.behaviorMode === 'flamingo') {
+      cmd[0] = this.flamingoUp ? 1 : 0;
+      cmd[1] = this.flamingoSide;
     }
     if (this.groundPickMode) {
       cmd[0] = Math.cos(2 * Math.PI * this.groundPickPhase);
@@ -292,6 +298,24 @@ export class Duck {
       this.current = name;
     }
     this.log(`${name} ▶`);
+    this._updateCommand();
+  }
+
+  /**
+   * Lift a leg (the other one each time), or lower it if it is up. Pressed
+   * again while the leg is coming down, the same one goes back up.
+   */
+  toggleFlamingo() {
+    if (this.behaviorMode !== 'flamingo') {
+      this.trigger('flamingo');
+      if (this.behaviorMode !== 'flamingo') return;
+      this.flamingoSide = -this.flamingoSide;
+      this.flamingoUp = true;
+    } else {
+      this.flamingoUp = !this.flamingoUp;
+      this.behaviorTimeLeft = this.flamingoUp ? Infinity : FLAMINGO_LOWER_S;
+    }
+    this.log(`${this.flamingoSide > 0 ? 'left' : 'right'} leg ${this.flamingoUp ? '▲' : '▼'}`);
     this._updateCommand();
   }
 

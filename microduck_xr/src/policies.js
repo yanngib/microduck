@@ -7,4 +7,5 @@ export const POLICY_FILES = {
   roulade: 'roulade.onnx',
   kick_left: 'ball_kick_left.onnx',
   kick_right: 'ball_kick_right.onnx',
+  flamingo: 'flamingo_cycle.onnx',
 };

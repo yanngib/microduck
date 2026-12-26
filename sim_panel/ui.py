@@ -75,6 +75,10 @@ class App:
         acts = ttk.LabelFrame(f, text="Actions", padding=6)
         acts.pack(fill="x", pady=6)
         self.sit_btn = ttk.Button(acts, text="Sit", command=lambda: send({"type": "sit"}))
+        self.leg_btns = [
+            ttk.Button(acts, text=f"Lift {leg} leg", command=lambda leg=leg: send({"type": "flamingo", "leg": leg}))
+            for leg in ("left", "right")
+        ]
         buttons = [
             self.sit_btn,
             ttk.Button(acts, text="Ground pick", command=lambda: send({"type": "ground_pick"})),
@@ -82,11 +86,11 @@ class App:
             ttk.Button(acts, text="Kick left", command=lambda: send({"type": "kick_left"})),
             ttk.Button(acts, text="Kick right", command=lambda: send({"type": "kick_right"})),
             ttk.Button(acts, text="Push", command=lambda: send({"type": "push"})),
+            *self.leg_btns,
+            ttk.Button(acts, text="Reset", command=self.reset),
         ]
         for k, b in enumerate(buttons):
             b.grid(row=k // 3, column=k % 3, sticky="ew", padx=2, pady=2)
-        ttk.Button(acts, text="Reset", command=self.reset).grid(row=2, column=0, columnspan=3,
-                                                                sticky="ew", padx=2, pady=2)
         for c in range(3):
             acts.columnconfigure(c, weight=1)
 
@@ -294,6 +298,8 @@ class App:
             extra = f"  ·  playing keyframe {s['beat'] + 1}"
         self.status.config(text=f"{what}  ·  trunk {s['z'] * 1000:.0f} mm  ·  t {s['t']:.1f} s{extra}")
         self.sit_btn.config(text="Stand up" if s["sit"] else "Sit")
+        for b, leg in zip(self.leg_btns, ("left", "right")):
+            b.config(text="Lower leg" if s["leg_up"] else f"Lift {leg} leg")
         if self.hang_var.get() != s["hang"]:
             self.hang_var.set(s["hang"])
         self.playing = s["beat"] is not None

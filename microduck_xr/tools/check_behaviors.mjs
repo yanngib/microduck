@@ -70,4 +70,27 @@ const results = [
   console.log(`${ok ? 'ok  ' : 'FAIL'} sit→stand    seated min z=${(minZ * 1000).toFixed(0)}mm, end z=${(duck.trunkPos()[2] * 1000).toFixed(0)}mm  [${events.join('; ')}]`);
   results.push(ok);
 }
+// flamingo: lift, hold and lower each leg in turn, then hand back to standing
+{
+  const events = [];
+  const duck = new Duck(M, model, bam, sessions, run, { log: (m) => events.push(m) });
+  const id = (type, name) => M.mj_name2id(model, M.mjtObj[type].value, name);
+  const feet = { left: id('mjOBJ_SITE', 'left_foot'), right: id('mjOBJ_SITE', 'right_foot') };
+  const footZ = (f) => duck.data.site_xpos[3 * feet[f] + 2];
+  for (let i = 0; i < 50; i++) await duck.step();
+  let ok = true;
+  const lifts = [];
+  for (const [up, down] of [['left', 'right'], ['right', 'left']]) {
+    duck.toggleFlamingo();
+    for (let i = 0; i < 250; i++) await duck.step();
+    const lift = footZ(up) - footZ(down);
+    lifts.push(`${up} foot +${(lift * 1000).toFixed(0)}mm`);
+    ok &&= lift > 0.05 && !duck.fallen();
+    duck.toggleFlamingo();
+    for (let i = 0; i < 150; i++) await duck.step();
+    ok &&= !duck.fallen() && duck.current === 'standing' && Math.abs(footZ('left') - footZ('right')) < 0.01;
+  }
+  console.log(`${ok ? 'ok  ' : 'FAIL'} flamingo     ${lifts.join(', ')}, end z=${(duck.trunkPos()[2] * 1000).toFixed(0)}mm policy=${duck.current}  [${events.join('; ')}]`);
+  results.push(ok);
+}
 process.exit(results.every(Boolean) ? 0 : 1);

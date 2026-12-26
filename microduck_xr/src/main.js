@@ -264,6 +264,7 @@ function handleXRInput(session, frame) {
   }
   if (lg) {
     if (pressed('left', lg, 0)) duck.toggleSit();
+    if (pressed('left', lg, 3)) duck.toggleFlamingo();
     if (pressed('left', lg, 4)) duck.trigger('kick_left');
     if (pressed('left', lg, 5)) duck.trigger('ground_pick');
   }
@@ -291,7 +292,7 @@ addEventListener('keydown', (e) => {
     a: () => (keyVel.w = 1.5), e: () => (keyVel.w = -1.5),
     ' ': () => Object.assign(keyVel, { x: 0, y: 0, w: 0 }),
     k: () => d.trigger('kick_left'), l: () => d.trigger('kick_right'), r: () => d.trigger('roulade'),
-    g: () => d.trigger('ground_pick'), y: () => d.toggleSit(), p: () => d.push(), x: () => resetInPlace(),
+    g: () => d.trigger('ground_pick'), y: () => d.toggleSit(), f: () => d.toggleFlamingo(), p: () => d.push(), x: () => resetInPlace(),
   };
   if (!map[k]) return;
   e.preventDefault();
@@ -321,6 +322,7 @@ function hudLines() {
     placed ? `cmd  ${v}` : 'Aim + right trigger to place',
     lastLog,
     'A/X kick · B roll · Y pick · LT sit',
+    'L stick click: one leg',
   ];
 }
 

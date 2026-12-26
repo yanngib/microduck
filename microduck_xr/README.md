@@ -46,6 +46,7 @@ URL options:
 | B | R | Forward roll |
 | Y | G | Ground pick |
 | Left trigger | Y | Sit / stand |
+| Left stick click | F | Flamingo: lift a leg, press again to lower it (left and right alternate) |
 | Right grip | P | Push |
 | Right stick click | X | Reset in place |
 

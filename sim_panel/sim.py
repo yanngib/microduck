@@ -51,6 +51,7 @@ POLICY_FILES = {
     "roulade": "roulade.onnx",
     "kick_left": "ball_kick_left.onnx",
     "kick_right": "ball_kick_right.onnx",
+    "flamingo": "flamingo_cycle.onnx",
 }
 
 DECIMATION = 4
@@ -62,6 +63,7 @@ PUSH_SPEED = 1.0
 SWEEP_SECONDS = 3.0
 LEAD_IN_SECONDS = 1.0  # ease into the first keyframe when playback starts
 STATE_HZ = 20
+FLAMINGO_LOWER_SECONDS = 2.0  # foot back down (~1.5 s) before standing takes over
 
 
 def yaw_of(quat):
@@ -150,6 +152,11 @@ class Sim:
             roulade_onnx_path=paths["roulade"],
             use_projected_gravity=True, new_cmd_obs=True,
         )
+        # infer_policy.py doesn't know this one. It runs as a behavior with no
+        # time limit, which blocks the other commands like a kick does.
+        self.policy.behavior_sessions["flamingo"] = ip.ort.InferenceSession(paths["flamingo"])
+        self.policy.behavior_durations["flamingo"] = math.inf
+        self.flamingo = [0.0, 0.0]    # [flag: 1 = leg up, side: +1 left / -1 right leg]
         m = self.model
         self.n = m.nu
         self.joint_names = [
@@ -243,6 +250,9 @@ class Sim:
         elif t in ("kick_left", "kick_right", "roulade"):
             if self.mode == "policy":
                 p.trigger_behavior(t)
+        elif t == "flamingo":
+            if self.mode == "policy":
+                self.toggle_flamingo(1.0 if c["leg"] == "left" else -1.0)
         elif t == "push":
             a = np.random.uniform(0, 2 * np.pi)
             self.data.qvel[self.vadr:self.vadr + 2] = [PUSH_SPEED * np.cos(a), PUSH_SPEED * np.sin(a)]
@@ -341,6 +351,30 @@ class Sim:
         return {"type": "choreo", "file": os.path.basename(self.choreo.path),
                 "keyframes": [[float(v) for v in k] for k in self.choreo.keyframes]}
 
+    def toggle_flamingo(self, side):
+        """Lift a leg, or lower whichever one is up. Pressed again while the
+        leg is coming down, it goes back up (the side can't change mid-way)."""
+        p = self.policy
+        if p.behavior_mode != "flamingo":
+            p.trigger_behavior("flamingo")
+            if p.behavior_mode == "flamingo":
+                self.flamingo = [1.0, side]
+        elif self.flamingo[0]:
+            self.flamingo[0] = 0.0
+            p.behavior_time_left = FLAMINGO_LOWER_SECONDS
+        else:
+            self.flamingo[0] = 1.0
+            p.behavior_time_left = math.inf
+
+    def _update_flamingo(self, was_running):
+        p = self.policy
+        if p.behavior_mode == "flamingo":
+            # Every step: PolicyInference zeroes a behavior's command.
+            p.command[:] = 0
+            p.command[:2] = self.flamingo
+        elif was_running:
+            p._update_policy_session()  # behaviors end on walking; go to standing
+
     def _advance_sweep(self):
         i, t0, all_joints = self.sweep
         s = (self.data.time - t0) / SWEEP_SECONDS
@@ -364,7 +398,9 @@ class Sim:
         p = self.policy
         if self.mode == "policy":
             p.update_ground_pick_phase(CONTROL_DT)
+            was_flamingo = p.behavior_mode == "flamingo"
             p.update_behavior(CONTROL_DT)
+            self._update_flamingo(was_flamingo)
             p.apply_action(p.infer())
         else:
             if self.sweep:
@@ -387,6 +423,7 @@ class Sim:
             "mode": self.mode,
             "policy": p.current_policy,
             "sit": bool(p.sit_mode),
+            "leg_up": p.behavior_mode == "flamingo" and bool(self.flamingo[0]),
             "z": float(self.data.qpos[self.qadr + 2]),
             "t": float(self.data.time),
             "q": [float(v) for v in self.data.qpos[self.jq]],
@@ -415,7 +452,7 @@ class Sim:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--policies", default=os.path.join(ROOT, "policies"),
-                    help="folder holding the 7 ONNX policies (default: ../policies)")
+                    help="folder holding the 8 ONNX policies (default: ../policies)")
     ap.add_argument("--choreo", default=os.path.join(ROOT, "choreographies", "salsa.json"),
                     help="choreography file to edit and play, created on the first saved "
                          "keyframe (default: ../choreographies/salsa.json)")
