@@ -79,6 +79,7 @@ class App:
             ttk.Button(acts, text=f"Lift {leg} leg", command=lambda leg=leg: send({"type": "flamingo", "leg": leg}))
             for leg in ("left", "right")
         ]
+        self.salsa_btn = ttk.Button(acts, text="Salsa", command=lambda: send({"type": "salsa"}))
         buttons = [
             self.sit_btn,
             ttk.Button(acts, text="Ground pick", command=lambda: send({"type": "ground_pick"})),
@@ -87,6 +88,7 @@ class App:
             ttk.Button(acts, text="Kick right", command=lambda: send({"type": "kick_right"})),
             ttk.Button(acts, text="Push", command=lambda: send({"type": "push"})),
             *self.leg_btns,
+            self.salsa_btn,
             ttk.Button(acts, text="Reset", command=self.reset),
         ]
         for k, b in enumerate(buttons):
@@ -300,6 +302,7 @@ class App:
         self.sit_btn.config(text="Stand up" if s["sit"] else "Sit")
         for b, leg in zip(self.leg_btns, ("left", "right")):
             b.config(text="Lower leg" if s["leg_up"] else f"Lift {leg} leg")
+        self.salsa_btn.config(text="Stop salsa" if s["dancing"] else "Salsa")
         if self.hang_var.get() != s["hang"]:
             self.hang_var.set(s["hang"])
         self.playing = s["beat"] is not None

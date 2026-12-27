@@ -37,6 +37,7 @@ git clone https://github.com/pollen-robotics/microduck_rl
 - `ball_kick_left.onnx`
 - `ball_kick_right.onnx`
 - `flamingo_cycle.onnx`
+- `salsa.onnx`
 
 Pollen publishes policies on the Hugging Face Hub (see `microduck_rl/README.md`, "Publishing a
 policy"). `flamingo_cycle.onnx` is
@@ -46,6 +47,15 @@ policy"). `flamingo_cycle.onnx` is
 ```bash
 curl -fL -o policies/flamingo_cycle.onnx \
   https://huggingface.co/RemiFabre/microduck-flamingo-cycle/resolve/a69e4f6103a70e355983eb5d4e919da76778a40f/policy.onnx
+```
+
+`salsa.onnx` is our own, trained on the `Mjlab-Salsa-Flat-MicroDuck` task. Its Hugging Face repo is
+private, so this needs `hf auth login` with an account that can read it:
+
+```bash
+hf download yanngib/mjlab-salsa-flat-microduck-20261226-225803 exported/policy.onnx \
+  --revision cb53f7bd40ead0391ab2f012886e745744e797f2 --local-dir /tmp/salsa
+cp /tmp/salsa/exported/policy.onnx policies/salsa.onnx
 ```
 
 **Python environment.** Use Python 3.12 (BAM requires < 3.13). It needs `mujoco`,
@@ -74,9 +84,10 @@ This opens the MuJoCo viewer and a **Microduck control** window next to it.
 
 - **Mode.** Policy (the trained policies drive the duck) or Motors (the sliders drive the servos).
 - **Actions.** Sit / Stand up, Ground pick, Roulade, Kick left / right (a ball appears in front
-  of the foot), Push, Lift left / right leg, Reset. The duck stands on one leg until you press
+  of the foot), Push, Lift left / right leg, Salsa, Reset. The duck stands on one leg until you press
   **Lower leg**. Its author reports that it holds pushes up to about 0.15 m/s; the Push button
-  gives 1 m/s, so expect a fall.
+  gives 1 m/s, so expect a fall. **Salsa** loops an 8 s dance until you press **Stop salsa**. In
+  simulation it held pushes of 0.3 m/s and mostly fell at 0.5 m/s.
 - **Walk.** Forward, sideways and turn sliders, plus Stop.
 - **Head.** Neck pitch, head pitch, yaw and roll. These are commands to the policy, which moves
   the head itself.
@@ -111,7 +122,7 @@ friction. Training matches by DOF, and so does `sim.py`. Without the fix the duc
 seated after Stand up (4 in 10 tries stood up in a test, against 9 in 10 with it). Pass
 `--bam-joint-friction` to keep the original behaviour.
 
-`./run.sh --keys` runs the original script (no flamingo or choreography), with commands typed in the terminal:
+`./run.sh --keys` runs the original script (no flamingo, salsa or choreography), with commands typed in the terminal:
 
 | Key | Action |
 |---|---|

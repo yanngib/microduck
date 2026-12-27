@@ -52,6 +52,7 @@ POLICY_FILES = {
     "kick_left": "ball_kick_left.onnx",
     "kick_right": "ball_kick_right.onnx",
     "flamingo": "flamingo_cycle.onnx",
+    "salsa": "salsa.onnx",
 }
 
 DECIMATION = 4
@@ -64,6 +65,7 @@ SWEEP_SECONDS = 3.0
 LEAD_IN_SECONDS = 1.0  # ease into the first keyframe when playback starts
 STATE_HZ = 20
 FLAMINGO_LOWER_SECONDS = 2.0  # foot back down (~1.5 s) before standing takes over
+SALSA_PERIOD = 8.0  # one loop, 16 beats at 120 BPM; fixed by the training
 
 
 def yaw_of(quat):
@@ -152,11 +154,13 @@ class Sim:
             roulade_onnx_path=paths["roulade"],
             use_projected_gravity=True, new_cmd_obs=True,
         )
-        # infer_policy.py doesn't know this one. It runs as a behavior with no
-        # time limit, which blocks the other commands like a kick does.
-        self.policy.behavior_sessions["flamingo"] = ip.ort.InferenceSession(paths["flamingo"])
-        self.policy.behavior_durations["flamingo"] = math.inf
+        # infer_policy.py doesn't know these. They run as behaviors with no
+        # time limit, which block the other commands like a kick does.
+        for name in ("flamingo", "salsa"):
+            self.policy.behavior_sessions[name] = ip.ort.InferenceSession(paths[name])
+            self.policy.behavior_durations[name] = math.inf
         self.flamingo = [0.0, 0.0]    # [flag: 1 = leg up, side: +1 left / -1 right leg]
+        self.salsa_phase = 0.0        # 0..1 through the dance loop
         m = self.model
         self.n = m.nu
         self.joint_names = [
@@ -214,6 +218,7 @@ class Sim:
         self.mode = mode
         self.sweep = self.play = None
         if mode == "motors":
+            self.policy.behavior_mode = None  # a dance or a lifted leg ends here
             self.motor_targets = self.data.qpos[self.jq].copy()
             self._grab_hang_pose()
             print("Motors mode: policy paused, servos follow the sliders")
@@ -253,6 +258,9 @@ class Sim:
         elif t == "flamingo":
             if self.mode == "policy":
                 self.toggle_flamingo(1.0 if c["leg"] == "left" else -1.0)
+        elif t == "salsa":
+            if self.mode == "policy":
+                self.toggle_salsa()
         elif t == "push":
             a = np.random.uniform(0, 2 * np.pi)
             self.data.qvel[self.vadr:self.vadr + 2] = [PUSH_SPEED * np.cos(a), PUSH_SPEED * np.sin(a)]
@@ -366,13 +374,28 @@ class Sim:
             self.flamingo[0] = 1.0
             p.behavior_time_left = math.inf
 
-    def _update_flamingo(self, was_running):
+    def toggle_salsa(self):
+        p = self.policy
+        if p.behavior_mode == "salsa":
+            p.behavior_time_left = 0.0
+        else:
+            p.trigger_behavior("salsa")
+            self.salsa_phase = 0.0
+
+    def _command_behavior(self, was):
+        """Commands of the behaviors infer_policy.py doesn't know. ``was`` is
+        the behavior that ran on the previous step."""
         p = self.policy
         if p.behavior_mode == "flamingo":
             # Every step: PolicyInference zeroes a behavior's command.
             p.command[:] = 0
             p.command[:2] = self.flamingo
-        elif was_running:
+        elif p.behavior_mode == "salsa":
+            a = 2 * math.pi * self.salsa_phase
+            p.command[:] = 0
+            p.command[:2] = math.cos(a), math.sin(a)
+            self.salsa_phase = (self.salsa_phase + CONTROL_DT / SALSA_PERIOD) % 1.0
+        elif was in ("flamingo", "salsa"):
             p._update_policy_session()  # behaviors end on walking; go to standing
 
     def _advance_sweep(self):
@@ -398,9 +421,9 @@ class Sim:
         p = self.policy
         if self.mode == "policy":
             p.update_ground_pick_phase(CONTROL_DT)
-            was_flamingo = p.behavior_mode == "flamingo"
+            was = p.behavior_mode
             p.update_behavior(CONTROL_DT)
-            self._update_flamingo(was_flamingo)
+            self._command_behavior(was)
             p.apply_action(p.infer())
         else:
             if self.sweep:
@@ -424,6 +447,7 @@ class Sim:
             "policy": p.current_policy,
             "sit": bool(p.sit_mode),
             "leg_up": p.behavior_mode == "flamingo" and bool(self.flamingo[0]),
+            "dancing": p.behavior_mode == "salsa",
             "z": float(self.data.qpos[self.qadr + 2]),
             "t": float(self.data.time),
             "q": [float(v) for v in self.data.qpos[self.jq]],
@@ -452,7 +476,7 @@ class Sim:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--policies", default=os.path.join(ROOT, "policies"),
-                    help="folder holding the 8 ONNX policies (default: ../policies)")
+                    help="folder holding the 9 ONNX policies (default: ../policies)")
     ap.add_argument("--choreo", default=os.path.join(ROOT, "choreographies", "salsa.json"),
                     help="choreography file to edit and play, created on the first saved "
                          "keyframe (default: ../choreographies/salsa.json)")
