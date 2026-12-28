@@ -38,6 +38,7 @@ git clone https://github.com/pollen-robotics/microduck_rl
 - `ball_kick_right.onnx`
 - `flamingo_cycle.onnx`
 - `salsa.onnx`
+- `salsa_basic.onnx`
 
 Pollen publishes policies on the Hugging Face Hub (see `microduck_rl/README.md`, "Publishing a
 policy"). `flamingo_cycle.onnx` is
@@ -56,6 +57,15 @@ private, so this needs `hf auth login` with an account that can read it:
 hf download yanngib/mjlab-salsa-flat-microduck-20261226-225803 exported/policy.onnx \
   --revision cb53f7bd40ead0391ab2f012886e745744e797f2 --local-dir /tmp/salsa
 cp /tmp/salsa/exported/policy.onnx policies/salsa.onnx
+```
+
+`salsa_basic.onnx` is ours too, trained on `Mjlab-SalsaBasic-Flat-MicroDuck` to dance
+`choreographies/salsa_basic_steps.json`. Its repo is also private:
+
+```bash
+hf download yanngib/mjlab-salsabasic-flat-microduck-20261228-102341 exported/policy.onnx \
+  --revision c0537de5bc2003f1ee98c49981fb19c85e1232af --local-dir /tmp/salsa_basic
+cp /tmp/salsa_basic/exported/policy.onnx policies/salsa_basic.onnx
 ```
 
 **Python environment.** Use Python 3.12 (BAM requires < 3.13). It needs `mujoco`,
@@ -84,10 +94,14 @@ This opens the MuJoCo viewer and a **Microduck control** window next to it.
 
 - **Mode.** Policy (the trained policies drive the duck) or Motors (the sliders drive the servos).
 - **Actions.** Sit / Stand up, Ground pick, Roulade, Kick left / right (a ball appears in front
-  of the foot), Push, Lift left / right leg, Salsa, Reset. The duck stands on one leg until you press
+  of the foot), Push, Lift left / right leg, Salsa, Basic step, Reset. The duck stands on one leg until you press
   **Lower leg**. Its author reports that it holds pushes up to about 0.15 m/s; the Push button
-  gives 1 m/s, so expect a fall. **Salsa** loops an 8 s dance until you press **Stop salsa**. In
-  simulation it held pushes of 0.3 m/s and mostly fell at 0.5 m/s.
+  gives 1 m/s, so expect a fall. **Salsa** loops a 3.4 s
+  dance until you press **Stop salsa**. The policy was trained at 8 s per loop (`SALSA_PERIOD` in
+  `sim_panel/sim.py`). At 3.4 s, in simulation, it held pushes of 0.15 m/s, fell in 4 of 12 at
+  0.3 m/s and mostly fell at 0.5 m/s. **Basic step** loops the basic salsa step, 5 s per loop as
+  trained, until you press **Stop basic step**. In simulation it fell in 5 of 24 pushes at 0.3 m/s
+  and mostly fell at 0.5 m/s. Stop one dance before starting the other.
 - **Walk.** Forward, sideways and turn sliders, plus Stop.
 - **Head.** Neck pitch, head pitch, yaw and roll. These are commands to the policy, which moves
   the head itself.
@@ -121,6 +135,9 @@ servo's friction constraint by joint index rather than DOF index, so it reads th
 friction. Training matches by DOF, and so does `sim.py`. Without the fix the duck often stays
 seated after Stand up (4 in 10 tries stood up in a test, against 9 in 10 with it). Pass
 `--bam-joint-friction` to keep the original behaviour.
+
+It also sets MuJoCo's `impratio` to 10 (`IMPRATIO`). At the default of 1, a planted foot creeps
+under any twisting force and the duck slowly pivots on it.
 
 `./run.sh --keys` runs the original script (no flamingo, salsa or choreography), with commands typed in the terminal:
 

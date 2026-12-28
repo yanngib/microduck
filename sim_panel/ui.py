@@ -79,7 +79,10 @@ class App:
             ttk.Button(acts, text=f"Lift {leg} leg", command=lambda leg=leg: send({"type": "flamingo", "leg": leg}))
             for leg in ("left", "right")
         ]
-        self.salsa_btn = ttk.Button(acts, text="Salsa", command=lambda: send({"type": "salsa"}))
+        self.dance_btns = {
+            name: (label, ttk.Button(acts, text=label, command=lambda name=name: send({"type": name})))
+            for name, label in (("salsa", "Salsa"), ("salsa_basic", "Basic step"))
+        }
         buttons = [
             self.sit_btn,
             ttk.Button(acts, text="Ground pick", command=lambda: send({"type": "ground_pick"})),
@@ -88,7 +91,7 @@ class App:
             ttk.Button(acts, text="Kick right", command=lambda: send({"type": "kick_right"})),
             ttk.Button(acts, text="Push", command=lambda: send({"type": "push"})),
             *self.leg_btns,
-            self.salsa_btn,
+            *(b for _, b in self.dance_btns.values()),
             ttk.Button(acts, text="Reset", command=self.reset),
         ]
         for k, b in enumerate(buttons):
@@ -302,7 +305,8 @@ class App:
         self.sit_btn.config(text="Stand up" if s["sit"] else "Sit")
         for b, leg in zip(self.leg_btns, ("left", "right")):
             b.config(text="Lower leg" if s["leg_up"] else f"Lift {leg} leg")
-        self.salsa_btn.config(text="Stop salsa" if s["dancing"] else "Salsa")
+        for name, (label, b) in self.dance_btns.items():
+            b.config(text=f"Stop {label.lower()}" if s["dancing"] == name else label)
         if self.hang_var.get() != s["hang"]:
             self.hang_var.set(s["hang"])
         self.playing = s["beat"] is not None
